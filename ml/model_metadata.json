@@ -1,0 +1,19 @@
+{
+  "model_version": "v1-20261230-0930",
+  "algorithm": "RandomForestClassifier",
+  "features": [
+    "distance_cm",
+    "temperature_c",
+    "humidity_pct"
+  ],
+  "classes": [
+    "BAHAYA",
+    "NORMAL",
+    "WASPADA"
+  ],
+  "accuracy": 1.0,
+  "f1_macro": 1.0,
+  "sample_count": 127,
+  "notes": "Trained via Google Colab notebook from Supabase sensor_data.",
+  "trained_at": "2026-12-30T09:30:21.051192+00:00"
+}
