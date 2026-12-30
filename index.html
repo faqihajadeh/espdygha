@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 IoT × ML Monitor — Supabase & GitHub Actions</title>
+  <meta name="description" content="Dasbor monitoring real-time ESP32 (HC-SR04, DHT11, LED Merah & Hijau) terintegrasi Supabase, Google Colab, GitHub Actions, dan Vercel." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d4ed8' stroke-width='2'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Cpath d='M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 15h3M1 9h3M1 15h3'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="7" y="7" width="10" height="10" rx="2"></rect>
+            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 15h3M1 9h3M1 15h3"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>ESP32 IoT × ML Monitor</h1>
+          <p class="subtitle">HC-SR04 · DHT11 · LED Merah &amp; Hijau · <span id="deviceIdLabel" class="mono">esp32-lab-01</span></p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="connectionBadge" class="conn-badge conn-connecting">
+          <span class="conn-dot"></span>
+          <span id="connectionText">Menghubungkan…</span>
+        </div>
+        <button id="refreshBtn" class="btn btn-ghost" type="button" title="Muat ulang data sekarang">
+          Muat Ulang
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="noticeBanner" class="notice-banner hidden" role="status">
+      <span id="noticeText"></span>
+    </div>
+
+    <!-- Baris 1: Status Aktual ESP32, Indikator LED Fisik, dan Prediksi ML -->
+    <section class="status-grid" aria-label="Ringkasan status dan prediksi">
+      <article class="card status-card">
+        <div class="card-head">
+          <h2>Status Perangkat</h2>
+          <span id="lastUpdateText" class="muted mono">—</span>
+        </div>
+        <div class="status-body">
+          <div class="status-main">
+            <span id="actualStatusLabel" class="status-value status-normal">NORMAL</span>
+            <p class="muted" id="actualModeCaption">Mode aktif: <strong>AUTO</strong></p>
+          </div>
+          <div class="led-mirror" aria-label="Status LED fisik ESP32">
+            <div class="led-item">
+              <span id="ledRedLamp" class="led-bulb led-red"></span>
+              <div>
+                <div class="led-name">LED Merah</div>
+                <div class="led-pin mono">GPIO 25 · <span id="ledRedState">OFF</span></div>
+              </div>
+            </div>
+            <div class="led-item">
+              <span id="ledGreenLamp" class="led-bulb led-green on"></span>
+              <div>
+                <div class="led-name">LED Hijau</div>
+                <div class="led-pin mono">GPIO 26 · <span id="ledGreenState">ON</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="card prediction-card">
+        <div class="card-head">
+          <h2>Prediksi ML Terbaru</h2>
+          <span id="predSourceBadge" class="tag mono">GitHub Actions</span>
+        </div>
+        <div class="prediction-body">
+          <div class="pred-top">
+            <div>
+              <span id="predLabel" class="status-value status-normal">—</span>
+              <p class="muted">Confidence: <strong id="predConfidence" class="mono">—</strong> · <span id="predRowRef" class="mono">baris #—</span></p>
+            </div>
+            <div class="pred-meta mono">
+              <div>Model: <strong id="predModelVersion">v1.0-baseline</strong></div>
+              <div>Pending: <strong id="pendingCount">0</strong> baris</div>
+            </div>
+          </div>
+          <div class="prob-bars" id="probBars">
+            <div class="prob-row">
+              <span>NORMAL</span>
+              <div class="prob-track"><div id="probNormal" class="prob-fill fill-normal" style="width: 0%"></div></div>
+              <span id="probNormalText" class="mono">0%</span>
+            </div>
+            <div class="prob-row">
+              <span>WASPADA</span>
+              <div class="prob-track"><div id="probWaspada" class="prob-fill fill-waspada" style="width: 0%"></div></div>
+              <span id="probWaspadaText" class="mono">0%</span>
+            </div>
+            <div class="prob-row">
+              <span>BAHAYA</span>
+              <div class="prob-track"><div id="probBahaya" class="prob-fill fill-bahaya" style="width: 0%"></div></div>
+              <span id="probBahayaText" class="mono">0%</span>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Baris 2: Metrik Sensor -->
+    <section class="kpi-grid" aria-label="Pembacaan sensor terkini">
+      <article class="card kpi-card">
+        <span class="kpi-label">Jarak HC-SR04</span>
+        <div class="kpi-value mono"><span id="kpiDistance">—</span><span class="kpi-unit">cm</span></div>
+        <span class="kpi-hint" id="kpiDistanceHint">Threshold bahaya ≤ 25.0 cm</span>
+      </article>
+      <article class="card kpi-card">
+        <span class="kpi-label">Suhu DHT11</span>
+        <div class="kpi-value mono"><span id="kpiTemp">—</span><span class="kpi-unit">°C</span></div>
+        <span class="kpi-hint" id="kpiTempHint">Threshold bahaya ≥ 33.0 °C</span>
+      </article>
+      <article class="card kpi-card">
+        <span class="kpi-label">Kelembapan DHT11</span>
+        <div class="kpi-value mono"><span id="kpiHumidity">—</span><span class="kpi-unit">%</span></div>
+        <span class="kpi-hint" id="kpiHumHint">Threshold bahaya ≥ 80.0 %</span>
+      </article>
+    </section>
+
+    <!-- Baris 3: Grafik Real-time -->
+    <section class="charts-grid" aria-label="Grafik historis sensor">
+      <article class="card chart-card">
+        <div class="card-head">
+          <h2>Tren Jarak (HC-SR04)</h2>
+          <span class="muted mono">cm</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="distanceChart"></canvas>
+        </div>
+      </article>
+
+      <article class="card chart-card">
+        <div class="card-head">
+          <h2>Tren Suhu &amp; Kelembapan (DHT11)</h2>
+          <span class="muted mono">°C / %</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="envChart"></canvas>
+        </div>
+      </article>
+    </section>
+
+    <!-- Baris 4: Kontrol Perangkat & Info Model -->
+    <section class="control-grid" aria-label="Kontrol perangkat dan informasi model">
+      <article class="card">
+        <div class="card-head">
+          <h2>Kontrol Mode &amp; Threshold ESP32</h2>
+          <span class="muted mono">device_config</span>
+        </div>
+
+        <form id="configForm" class="config-form">
+          <div class="field">
+            <label for="controlModeSelect">Mode Kontrol</label>
+            <div class="segmented" role="group" aria-label="Pilihan mode kontrol">
+              <button type="button" class="seg-btn active" data-mode="auto">AUTO</button>
+              <button type="button" class="seg-btn" data-mode="manual">MANUAL</button>
+              <button type="button" class="seg-btn" data-mode="ml">ML</button>
+            </div>
+            <input type="hidden" id="controlModeSelect" value="auto" />
+            <small class="field-help" id="modeHelp">
+              <strong>AUTO:</strong> ESP32 menyalakan LED berdasarkan threshold lokal di bawah.
+            </small>
+          </div>
+
+          <div id="manualLedControls" class="manual-box hidden">
+            <span class="field-label">Saklar LED Manual</span>
+            <div class="toggle-row">
+              <label class="switch-label">
+                <input type="checkbox" id="manualRedToggle" />
+                <span>LED Merah (GPIO 25)</span>
+              </label>
+              <label class="switch-label">
+                <input type="checkbox" id="manualGreenToggle" checked />
+                <span>LED Hijau (GPIO 26)</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="threshold-grid">
+            <div class="field">
+              <label for="distAlertInput">Jarak Bahaya ≤ (cm)</label>
+              <input id="distAlertInput" type="number" step="0.5" min="2" max="400" value="25" />
+            </div>
+            <div class="field">
+              <label for="tempAlertInput">Suhu Bahaya ≥ (°C)</label>
+              <input id="tempAlertInput" type="number" step="0.5" min="0" max="60" value="33" />
+            </div>
+            <div class="field">
+              <label for="humAlertInput">Lembap Bahaya ≥ (%)</label>
+              <input id="humAlertInput" type="number" step="1" min="10" max="100" value="80" />
+            </div>
+          </div>
+
+          <div class="form-footer">
+            <span id="configStatusMsg" class="muted"></span>
+            <button type="submit" id="saveConfigBtn" class="btn btn-primary">Simpan ke Supabase</button>
+          </div>
+        </form>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2>Pipeline &amp; Model Aktif</h2>
+          <span class="muted mono">model_registry</span>
+        </div>
+
+        <dl class="model-dl">
+          <div>
+            <dt>Versi Model</dt>
+            <dd id="regVersion" class="mono">v1.0-baseline</dd>
+          </div>
+          <div>
+            <dt>Algoritma</dt>
+            <dd id="regAlgo">RandomForestClassifier</dd>
+          </div>
+          <div>
+            <dt>Akurasi</dt>
+            <dd id="regAcc" class="mono">—</dd>
+          </div>
+          <div>
+            <dt>F1 Macro</dt>
+            <dd id="regF1" class="mono">—</dd>
+          </div>
+          <div>
+            <dt>Jumlah Sampel</dt>
+            <dd id="regSamples" class="mono">—</dd>
+          </div>
+          <div>
+            <dt>Terakhir Training</dt>
+            <dd id="regTrainedAt" class="mono">—</dd>
+          </div>
+        </dl>
+
+        <ol class="flow-steps" aria-label="Ringkasan alur 7 langkah">
+          <li><strong>ESP32</strong> POST ke <code>sensor_data</code></li>
+          <li><strong>Colab</strong> latih &amp; ekspor <code>model.pkl</code></li>
+          <li><strong>GitHub</strong> simpan model &amp; skrip</li>
+          <li><strong>Actions</strong> cron 5 mnt / webhook</li>
+          <li><strong>Inferensi</strong> prediksi baris baru</li>
+          <li><strong>Supabase</strong> simpan ke <code>predictions</code></li>
+          <li><strong>Vercel / Local</strong> tampilkan real-time</li>
+        </ol>
+      </article>
+    </section>
+
+    <!-- Baris 5: Tabel Gabungan sensor_data + predictions -->
+    <section class="card table-card" aria-label="Riwayat data sensor dan prediksi ML">
+      <div class="card-head table-head">
+        <div>
+          <h2>Riwayat <code>sensor_data</code> &amp; <code>predictions</code></h2>
+          <p class="muted">Menampilkan 20 pembacaan terbaru beserta hasil inferensi model.</p>
+        </div>
+        <button id="exportCsvBtn" class="btn btn-secondary" type="button">Ekspor CSV (untuk Colab)</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>ID</th>
+              <th>Jarak (cm)</th>
+              <th>Suhu (°C)</th>
+              <th>Lembap (%)</th>
+              <th>LED (M/H)</th>
+              <th>Status ESP32</th>
+              <th>Prediksi ML</th>
+              <th>Conf.</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody">
+            <tr>
+              <td colspan="9" class="table-empty">Memuat data…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <span>Alur Data: ESP32 → Supabase → Google Colab → GitHub Actions → Vercel / Localhost</span>
+    <span class="mono">Publishable Key + RLS Ready</span>
+  </footer>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
